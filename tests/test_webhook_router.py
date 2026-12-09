@@ -140,3 +140,45 @@ def test_router_heartbeat(monkeypatch):
     monkeypatch.setattr(lh, "_load_secrets_from_ssm", lambda: None)
     lh.handler({"action": "heartbeat", "phase": "end"}, None)
     assert called.get("phase") == "end"
+
+
+@pytest.mark.parametrize("text", ["/consultar", "/estado", "/ayuda"])
+def test_chat_no_autorizado_se_ignora(monkeypatch, _mocks, text):
+    sent, invoked = _mocks
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999")
+    resp = lh._handle_webhook(_event(text))
+    assert resp["statusCode"] == 200  # 200 para que Telegram no reintente
+    assert sent == []
+    assert invoked == []
+
+
+def test_chat_extra_autorizado(monkeypatch, _mocks):
+    sent, _ = _mocks
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999")
+    monkeypatch.setenv("TELEGRAM_EXTRA_CHAT_IDS", "555, 123")
+    lh._handle_webhook(_event("/ayuda"))
+    assert [chat for chat, _ in sent] == ["123"]
+
+
+def test_categorias_solo_ofrece_alias_que_existen(_mocks):
+    import re
+
+    sent, _ = _mocks
+    lh._handle_webhook(_event("/categorias"))
+    offered = [a for a in re.findall(r"`([^`]+)`", sent[0][1]) if not a.startswith("/")]
+    assert offered
+    assert [a for a in offered if a not in lh._CATEGORIAS] == []
+
+
+@pytest.mark.parametrize("phase", ["start", "end"])
+def test_heartbeat_dice_la_frecuencia_real(monkeypatch, phase):
+    texts = []
+
+    async def fake_send_all(cfg, text):
+        texts.append(text)
+        return 1
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setattr(lh, "_send_all", fake_send_all)
+    lh._run_heartbeat(phase)
+    assert "cada 5 min" in texts[0]

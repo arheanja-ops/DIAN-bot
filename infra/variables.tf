@@ -23,9 +23,9 @@ variable "lambda_memory_mb" {
 }
 
 variable "lambda_timeout_s" {
-  description = "Timeout de la Lambda en segundos. Red de seguridad > scrape_budget (90s)."
+  description = "Timeout de la Lambda en segundos. Deja margen sobre scrape_budget (90s) para matar el hijo y avisar."
   type        = number
-  default     = 95
+  default     = 120
 }
 
 variable "lambda_ephemeral_mb" {
@@ -45,7 +45,7 @@ variable "poll_interval_min" {
 variable "schedule_expression" {
   description = "Cron de EventBridge Scheduler (hora local America/Bogota)."
   type        = string
-  # Cada 10 min, de 07:00 a 16:59, Lunes a Viernes.
+  # Cada 5 min, de 07:00 a 16:59, Lunes a Viernes.
   default = "cron(0/5 7-16 ? * MON-FRI *)"
 }
 
