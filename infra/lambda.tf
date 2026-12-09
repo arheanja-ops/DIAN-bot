@@ -26,6 +26,7 @@ resource "aws_lambda_function" "scraper" {
       SSM_TOKEN_PARAM          = aws_ssm_parameter.telegram_token.name
       SSM_CHAT_ID_PARAM        = aws_ssm_parameter.telegram_chat_id.name
       SSM_WEBHOOK_SECRET_PARAM = aws_ssm_parameter.webhook_secret.name
+      SSM_HEALTH_PARAM         = aws_ssm_parameter.health.name
     }
   }
 

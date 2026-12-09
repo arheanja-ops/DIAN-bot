@@ -45,6 +45,26 @@ def build_error_message(detail: str) -> str:
     )
 
 
+def build_slow_message(timeout_s: float) -> str:
+    """Respuesta a /consultar cuando la DIAN está demasiado lenta para consultar."""
+    return (
+        f"🐢 La DIAN está *muy lenta* ahora (tarda más de {timeout_s:.0f} s solo en abrir).\n"
+        f"No la consulté para no gastar en balde. Prueba de nuevo en unos minutos."
+    )
+
+
+def build_down_message() -> str:
+    """Aviso de que lleva horas sin poder consultar la DIAN."""
+    return (
+        "⚠️ Llevo *más de 2 horas sin poder consultar* la DIAN (el sitio está lento o caído).\n"
+        "Sigo intentando y te aviso cuando se recupere."
+    )
+
+
+def build_recovered_message() -> str:
+    return "✅ Volví a consultar la DIAN con normalidad."
+
+
 async def notify(token: str, chat_ids: list[str], text: str) -> int:
     """Envía `text` a cada chat_id. Devuelve cuántos envíos tuvieron éxito.
 

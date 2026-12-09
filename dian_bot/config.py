@@ -46,6 +46,7 @@ class Config:
     timezone: str = "America/Bogota"
     headless: bool = True
     nav_timeout_ms: int = 45000
+    precheck_timeout_s: float = 10  # si la DIAN tarda más en responder, se salta la ronda
     scrape_budget_s: int = 90  # presupuesto global del scrape (< timeout Lambda 120s)
     state_path: str = "state/last_availability.json"
     history_path: str = "state/history.jsonl"
@@ -68,6 +69,7 @@ class Config:
             tipo_atencion=_get("DIAN_TIPO_ATENCION", "Videoatención"),
             categoria=_get("DIAN_CATEGORIA", "Devoluciones"),
             url=_get("DIAN_URL", "https://agendamiento.dian.gov.co/"),
+            precheck_timeout_s=float(_get("DIAN_PRECHECK_TIMEOUT_S", "10")),
             poll_hour=int(_get("POLL_HOUR", "8")),
             poll_minute=int(_get("POLL_MINUTE", "0")),
             poll_interval_min=int(_get("POLL_INTERVAL_MIN", "0")),

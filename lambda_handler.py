@@ -67,6 +67,20 @@ def _run_scrape(categoria: str | None = None, forced: bool = False) -> dict:
     if overrides:
         cfg = replace(cfg, **overrides)
 
+    # Pre-chequeo barato (sin navegador): si la DIAN tarda más de unos segundos en
+    # responder, el scrape completo no cabe en el presupuesto y solo gastaría cómputo.
+    from dian_bot.precheck import measure_latency
+
+    if measure_latency(cfg.url, cfg.precheck_timeout_s) is None:
+        log.warning("DIAN lenta o caída (> %ss en responder); se salta la ronda", cfg.precheck_timeout_s)
+        if forced:
+            from dian_bot.notifier import build_slow_message
+
+            asyncio.run(_send_all(cfg, build_slow_message(cfg.precheck_timeout_s)))
+        else:
+            _track_health(cfg, ok=False)
+        return {"statusCode": 200, "notified": False, "skipped": True}
+
     # El scrape corre en un PROCESO HIJO matable. Con Chromium --single-process,
     # un cuelgue del navegador NO lo cortan ni el timeout de Playwright ni
     # asyncio.wait_for (cancelación cooperativa sobre un transporte CDP muerto).
@@ -110,6 +124,9 @@ def _run_scrape(categoria: str | None = None, forced: bool = False) -> dict:
         detail = "la DIAN tardó demasiado" if timed_out else "falló el navegador"
         asyncio.run(_send_all(cfg, build_error_message(detail)))
 
+    if not forced:
+        _track_health(cfg, ok=bool(result.get("scraped")))
+
     response = {"statusCode": 200, "notified": bool(result.get("notified"))}
     if timed_out:
         response["timedOut"] = True
@@ -120,20 +137,64 @@ def _scrape_child(cfg, result_path: str) -> None:
     """Corre en el proceso hijo: ejecuta el scrape+notificación y escribe el
     resultado a un archivo en /tmp. Si falla, deja completed=False (el padre no
     se bloquea). No usa Queue/semáforos (no hay /dev/shm en Lambda)."""
-    from dian_bot.main import run_once
+    from dian_bot.main import run_check
 
     notified = False
     completed = False
+    scraped = False
     try:
-        notified = bool(asyncio.run(run_once(cfg)))
+        outcome = asyncio.run(run_check(cfg))
+        notified, scraped = bool(outcome.notified), bool(outcome.scraped)
         completed = True
     except Exception as e:  # noqa: BLE001 - el hijo nunca debe tumbar al padre
         log.error("scrape hijo falló: %s", e)
     try:
         with open(result_path, "w") as fh:
-            json.dump({"notified": notified, "completed": completed}, fh)
+            json.dump({"notified": notified, "completed": completed, "scraped": scraped}, fh)
     except OSError:
         pass
+
+
+# ------------------- salud del monitoreo (alerta tras horas sin consultar) -------------------
+
+def _health_load():
+    from dian_bot.health import Health
+
+    param = os.getenv("SSM_HEALTH_PARAM")
+    if not param:
+        return Health()
+    import boto3
+
+    value = boto3.client("ssm").get_parameter(Name=param)["Parameter"]["Value"]
+    return Health.from_json(value)
+
+
+def _health_save(h) -> None:
+    param = os.getenv("SSM_HEALTH_PARAM")
+    if not param:
+        return
+    import boto3
+
+    boto3.client("ssm").put_parameter(Name=param, Value=h.to_json(), Type="String", Overwrite=True)
+
+
+def _track_health(cfg, ok: bool) -> None:
+    """Registra el resultado de una ronda del cron y avisa si cambia el estado.
+    Nunca debe tumbar la ronda: cualquier error se registra y se ignora."""
+    from datetime import datetime, timezone
+
+    from dian_bot.health import update
+    from dian_bot.notifier import build_down_message, build_recovered_message
+
+    try:
+        h, event = update(_health_load(), ok, datetime.now(timezone.utc))
+        _health_save(h)
+        if event == "down":
+            asyncio.run(_send_all(cfg, build_down_message()))
+        elif event == "recovered":
+            asyncio.run(_send_all(cfg, build_recovered_message()))
+    except Exception as e:  # noqa: BLE001
+        log.warning("No se pudo registrar la salud del monitoreo: %s", type(e).__name__)
 
 
 # --------------------------- acción: discover ----------------------------
