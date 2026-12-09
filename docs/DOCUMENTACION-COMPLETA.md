@@ -9,11 +9,11 @@ Este documento consolida **todo** lo construido e investigado.
 
 - **Monitoreo automático** (cron): revisa disponibilidad de citas de **devolución
   de IVA** y avisa por Telegram cuando aparecen. **Lunes a Viernes, 7:00–17:00
-  (America/Bogota), cada 10 minutos.**
+  (America/Bogota), cada 5 minutos.**
 - **Comandos a demanda** (24/7) por Telegram:
   - `/consultar` — revisa YA citas de devolución IVA.
-  - `/consultar <categoría>` — revisa otra categoría (rut, aduanas, cobranzas,
-    recaudo, defensoria, conferencias, naf, inconsistencias).
+  - `/consultar <categoría>` — revisa otra categoría (rut, cobranzas,
+    defensoria, conferencias, naf, inconsistencias).
   - `/categorias` — lista lo consultable.
   - `/estado` — última consulta.
   - `/ayuda` — ayuda.

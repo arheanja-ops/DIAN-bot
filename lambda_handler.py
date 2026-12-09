@@ -58,6 +58,8 @@ def _run_scrape(categoria: str | None = None, forced: bool = False) -> dict:
     if categoria:
         # Override puntual de la categoría para consultas a demanda.
         overrides["categoria"] = categoria
+        # `servicio` es el nombre que muestran los mensajes.
+        overrides["servicio"] = categoria.rstrip(".")
     if forced:
         # Consulta a demanda (/consultar): SIEMPRE responde el resultado, haya
         # o no citas. El only_hits es solo para el cron automático (no spamear).
@@ -85,37 +87,51 @@ def _run_scrape(categoria: str | None = None, forced: bool = False) -> dict:
     proc = ctx.Process(target=_scrape_child, args=(cfg, result_path))
     proc.start()
     proc.join(cfg.scrape_budget_s)
-    if proc.is_alive():
+    timed_out = proc.is_alive()
+    if timed_out:
         log.warning("scrape excedió %ss; matando proceso hijo", cfg.scrape_budget_s)
         proc.terminate()
         proc.join(5)
         if proc.is_alive():
             proc.kill()
-        return {"statusCode": 200, "notified": False, "timedOut": True}
 
-    notified = False
-    try:
-        with open(result_path) as fh:
-            notified = bool(json.load(fh).get("notified"))
-    except (OSError, ValueError):
-        pass
-    return {"statusCode": 200, "notified": notified}
+    result: dict = {}
+    if not timed_out:
+        try:
+            with open(result_path) as fh:
+                result = json.load(fh)
+        except (OSError, ValueError):
+            pass
+
+    # Si el hijo murió o falló, no alcanzó a responder: /consultar se avisa desde acá.
+    if forced and not result.get("completed"):
+        from dian_bot.notifier import build_error_message
+
+        detail = "la DIAN tardó demasiado" if timed_out else "falló el navegador"
+        asyncio.run(_send_all(cfg, build_error_message(detail)))
+
+    response = {"statusCode": 200, "notified": bool(result.get("notified"))}
+    if timed_out:
+        response["timedOut"] = True
+    return response
 
 
 def _scrape_child(cfg, result_path: str) -> None:
     """Corre en el proceso hijo: ejecuta el scrape+notificación y escribe el
-    resultado a un archivo en /tmp. Si falla, deja notified=False (el padre no
+    resultado a un archivo en /tmp. Si falla, deja completed=False (el padre no
     se bloquea). No usa Queue/semáforos (no hay /dev/shm en Lambda)."""
     from dian_bot.main import run_once
 
     notified = False
+    completed = False
     try:
         notified = bool(asyncio.run(run_once(cfg)))
+        completed = True
     except Exception as e:  # noqa: BLE001 - el hijo nunca debe tumbar al padre
         log.error("scrape hijo falló: %s", e)
     try:
         with open(result_path, "w") as fh:
-            json.dump({"notified": notified}, fh)
+            json.dump({"notified": notified, "completed": completed}, fh)
     except OSError:
         pass
 
@@ -151,14 +167,14 @@ def _run_heartbeat(phase: str) -> dict:
     if phase == "end":
         text = (
             "🌙 *Monitoreo DIAN finalizado por hoy*\n"
-            "Revisé citas de devolución IVA cada 10 min (7am–5pm). "
+            "Revisé citas de devolución IVA cada 5 min (7am–5pm). "
             "Mañana L-V vuelvo a las 7am. Si aparecieron citas, ya te avisé. "
             "Igual podés usar `/consultar` cuando quieras."
         )
     else:
         text = (
             "☀️ *Monitoreo DIAN iniciado*\n"
-            "Voy a revisar citas de *devolución IVA* (Videoatención) cada 10 min "
+            "Voy a revisar citas de *devolución IVA* (Videoatención) cada 5 min "
             "hasta las 5pm. Te aviso apenas aparezca un cupo."
         )
     sent = asyncio.run(_send_all(cfg, text))
@@ -201,9 +217,8 @@ _HELP = (
 )
 
 _CATEGORIAS_MSG = "📋 *Categorías consultables:*\n" + "\n".join(
-    f"• `{alias}`" for alias in ["devoluciones", "rut", "aduanas", "cobranzas",
-                                  "recaudo", "defensoria", "conferencias", "naf",
-                                  "inconsistencias"]
+    f"• `{alias}`" for alias in ["devoluciones", "rut", "cobranzas", "defensoria",
+                                  "conferencias", "naf", "inconsistencias"]
 ) + "\n\nUsa: `/consultar <categoría>`"
 
 
@@ -234,6 +249,11 @@ def _self_invoke_scrape(categoria: str | None = None) -> None:
     )
 
 
+def _allowed_chats() -> set[str]:
+    ids = [os.getenv("TELEGRAM_CHAT_ID", ""), *os.getenv("TELEGRAM_EXTRA_CHAT_IDS", "").split(",")]
+    return {i.strip() for i in ids if i.strip()}
+
+
 def _handle_webhook(event: dict) -> dict:
     # Validar el secret token del webhook de Telegram (anti-spoofing).
     expected = os.getenv("TELEGRAM_WEBHOOK_SECRET")
@@ -252,7 +272,11 @@ def _handle_webhook(event: dict) -> dict:
 
     msg = update.get("message") or update.get("edited_message") or {}
     text = (msg.get("text") or "").strip().lower()
-    chat_id = str((msg.get("chat") or {}).get("id") or os.environ["TELEGRAM_CHAT_ID"])
+    chat_id = str((msg.get("chat") or {}).get("id") or "")
+    # El secret solo prueba que viene de Telegram, no quién escribe.
+    if chat_id not in _allowed_chats():
+        log.warning("Mensaje de un chat no autorizado; se ignora")
+        return {"statusCode": 200, "body": "ok"}
 
     if text.startswith("/consultar"):
         # /consultar [categoria]  -> default: devolución IVA (la del cron)
