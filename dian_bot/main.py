@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import logging
 import sys
+from dataclasses import dataclass
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -35,11 +36,19 @@ def _setup_logging(level: str) -> None:
     )
 
 
-async def run_once(cfg: Config, *, dry_run: bool = False) -> bool:
-    """Una iteración: consulta, compara y (si aplica) notifica.
+@dataclass(frozen=True)
+class RunResult:
+    scraped: bool  # la DIAN respondió y el flujo terminó (haya o no citas)
+    notified: bool  # se envió (o se habría enviado en dry-run) un mensaje
 
-    Devuelve True si notificó (o hubiera notificado en dry-run).
-    """
+
+async def run_once(cfg: Config, *, dry_run: bool = False) -> bool:
+    """Una iteración. Devuelve True si notificó (o hubiera notificado en dry-run)."""
+    return (await run_check(cfg, dry_run=dry_run)).notified
+
+
+async def run_check(cfg: Config, *, dry_run: bool = False) -> RunResult:
+    """Una iteración: consulta, compara y (si aplica) notifica."""
     try:
         current = await check_availability(cfg)
     except ScrapeError as e:
@@ -51,7 +60,7 @@ async def run_once(cfg: Config, *, dry_run: bool = False) -> bool:
                 cfg.all_chat_ids,
                 build_error_message(str(e)),
             )
-        return False
+        return RunResult(scraped=False, notified=False)
 
     log.info(
         "Resultado: disponible=%s slots=%d %s",
@@ -78,21 +87,21 @@ async def run_once(cfg: Config, *, dry_run: bool = False) -> bool:
             msg = build_message(current, cfg.url)
         else:
             log.info("Citas ya notificadas antes; sin cambios.")
-            return False
+            return RunResult(scraped=True, notified=False)
     else:  # no hay citas
         if cfg.notify_mode == "always":
             msg = build_no_availability_message(current)
         else:
             log.info("Sin citas; modo only_hits, no se notifica.")
-            return False
+            return RunResult(scraped=True, notified=False)
 
     if dry_run:
         log.info("[DRY-RUN] Notificaría:\n%s", msg)
-        return True
+        return RunResult(scraped=True, notified=True)
 
     sent = await notify(cfg.telegram_token, cfg.all_chat_ids, msg)
     log.info("Notificación enviada a %d/%d chats", sent, len(cfg.all_chat_ids))
-    return sent > 0
+    return RunResult(scraped=True, notified=sent > 0)
 
 
 def _schedule(cfg: Config) -> None:
