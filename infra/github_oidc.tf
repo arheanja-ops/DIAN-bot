@@ -14,8 +14,8 @@ variable "github_org" {
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
-  url             = "https://token.actions.githubusercontent.com"
-  client_id_list  = ["sts.amazonaws.com"]
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
   # Los dos thumbprints que ya tiene el provider en AWS. Si falta alguno, Terraform
   # intenta quitarlo y el rol de CI no tiene permiso para hacerlo (403).
   thumbprint_list = [
