@@ -158,6 +158,8 @@ modificado aquí por estar fuera del alcance del proyecto DIAN-bot.
 ## 12. Índice de documentos
 
 - `README.md` — inicio rápido y uso.
+- `docs/ESTADO-Y-REDESPLIEGUE.md` — estado actual (bloqueo WAF), lecciones y redespliegue.
+- `docs/TELEGRAM.md` — cómo está implementada la integración con Telegram.
 - `docs/DOCUMENTACION-COMPLETA.md` — este documento.
 - `docs/CATALOGO-DIAN.md` — catálogo de trámites DIAN.
 - `docs/AWS-ORG-PLAN.md` — plan de organización multi-cuenta AWS.

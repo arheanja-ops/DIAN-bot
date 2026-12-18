@@ -1,5 +1,10 @@
 # DIAN Citas Bot
 
+> **Estado: sin función.** El sitio de agendamiento de la DIAN quedó detrás de un
+> WAF (Azure Front Door) que bloquea toda petición automatizada con HTTP 403.
+> Causa, lecciones y guía para reconstruir el proyecto en
+> [`docs/ESTADO-Y-REDESPLIEGUE.md`](docs/ESTADO-Y-REDESPLIEGUE.md).
+
 Bot que consulta **de lunes a viernes** la disponibilidad de citas en el sistema
 de agendamiento de la DIAN (https://agendamiento.dian.gov.co/) para el trámite de
 **devolución/compensación de IVA** por **Videoatención** y, cuando aparece una
